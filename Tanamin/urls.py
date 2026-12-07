@@ -19,6 +19,7 @@ from django.urls import path, include
 from django.contrib.auth import views as auth_views
 from django.conf import settings
 from django.conf.urls.static import static
+from main import mobile_session_bridge
 
 
 urlpatterns = [
@@ -64,5 +65,8 @@ urlpatterns = [
         ), 
         name='password_reset_complete'
     ),
+    path('api/auth/csrf/', mobile_session_bridge.csrf),
+    path('api/auth/login/', mobile_session_bridge.login_mobile),
+    path('api/auth/logout/', mobile_session_bridge.logout_mobile),
 ]
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

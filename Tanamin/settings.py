@@ -72,12 +72,14 @@ INSTALLED_APPS = [
     'plants',
     'dashboard',
     'rest_framework',
+    'corsheaders',
 ]
 
 if USE_CLOUDINARY:
     INSTALLED_APPS += ['cloudinary_storage', 'cloudinary']
 
 MIDDLEWARE = [
+      'corsheaders.middleware.CorsMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -204,3 +206,14 @@ EMAIL_HOST_USER = 'bbc94f001@smtp-brevo.com'
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
 DEFAULT_FROM_EMAIL = 'tanamin.project@gmail.com'
 EMAIL_TIMEOUT = 10
+
+if not PRODUCTION:
+    CORS_ALLOWED_ORIGINS = [
+        "http://localhost:7357",
+    ]
+
+    CORS_ALLOW_CREDENTIALS = True
+
+    CSRF_TRUSTED_ORIGINS += [
+        "http://localhost:7357",
+    ]
