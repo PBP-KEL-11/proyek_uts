@@ -1,7 +1,8 @@
-from rest_framework.routers import DefaultRouter
-from .api_views import GreentrackViewSet
+from django.urls import path
+from .api_views import get_greentrack
 
-router = DefaultRouter()
-router.register("", GreentrackViewSet, basename="greentrack-api")
+app_name = "dashboard"
 
-urlpatterns = router.urls
+urlpatterns = [
+    path("", get_greentrack, name="get_greentrack")
+]
