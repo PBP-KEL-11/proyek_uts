@@ -34,12 +34,7 @@ PRODUCTION = os.getenv("PRODUCTION", "False").lower() == "true"
 
 DEBUG = not PRODUCTION
 
-ALLOWED_HOSTS = [
-    "localhost",
-    "127.0.0.1",
-    "127.0.0.1",
-    "finna-aprilia-tanamin.pws.cs.ui.ac.id",
-]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "finna-aprilia-tanamin.pws.cs.ui.ac.id"]
 
 CSRF_TRUSTED_ORIGINS = [
     "https://finna-aprilia-tanamin.pws.cs.ui.ac.id",
@@ -105,6 +100,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
