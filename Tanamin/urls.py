@@ -32,6 +32,7 @@ urlpatterns = [
     path('dashboard/', include('dashboard.urls')),
     path('api/notes/', include('notes.api_urls')),
     path('api/plants/', include('plants.api_urls')),
+    path('api/schedules/', include('schedules.api_urls')),
     path('', include('main.urls')),
 
     path(
