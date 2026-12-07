@@ -31,6 +31,7 @@ urlpatterns = [
     path('dashboard/', include('dashboard.urls')),
     path('api/notes/', include('notes.api_urls')),
     path('api/plants/', include('plants.api_urls')),
+    path('api/auth/', include('authentication.api_urls')),
     path('', include('main.urls')),
 
     path(
