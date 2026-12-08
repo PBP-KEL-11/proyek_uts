@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from main.api_auth import CsrfExemptSessionAuthentication
 from .forms import EditProfileForm, RegisterForm
 from .serializers import UserSerializer
+from django.middleware.csrf import get_token
 
 
 def user_data(user, request):
@@ -110,3 +111,10 @@ class MeView(APIView):
                 'user': user_data(user, request),
             }
         )
+
+class CsrfView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({'csrfToken': get_token(request)})
