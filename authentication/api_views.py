@@ -5,7 +5,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from main.api_auth import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from .forms import EditProfileForm, RegisterForm
 from .serializers import UserSerializer
 from django.middleware.csrf import get_token
@@ -73,7 +73,7 @@ class LoginView(APIView):
 
 
 class LogoutView(APIView):
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -82,7 +82,7 @@ class LogoutView(APIView):
 
 
 class MeView(APIView):
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
