@@ -1,5 +1,6 @@
 import requests
-from django.db.models import ProtectedError, Q
+from django.db.models import Count, Max, ProtectedError, Q
+from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -85,7 +86,14 @@ class GardenPlantViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        qs = GardenPlant.objects.filter(user=self.request.user).select_related("plant")
+        qs = (
+            GardenPlant.objects.filter(user=self.request.user)
+            .select_related("plant")
+            .annotate(
+                journal_count=Count("journal_entries"),
+                last_journal_at=Max("journal_entries__created_at"),
+            )
+        )
         q = self.request.query_params.get("q")
         if q:
             qs = qs.filter(
@@ -110,41 +118,107 @@ class GardenPlantViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            detail = get_species_detail(species_id)
-        except requests.RequestException:
+        if species_id <= 0:
             return Response(
-                {"detail": "Gagal mengambil data tanaman dari Perenual."},
-                status=status.HTTP_502_BAD_GATEWAY,
+                {"detail": "species_id tidak valid."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not detail.get("common_name"):
-            return Response(
-                {"detail": "Data tanaman ini tidak tersedia."},
-                status=status.HTTP_502_BAD_GATEWAY,
+        # Tanaman yang sudah pernah ditambahkan tidak perlu memanggil Perenual
+        # lagi, sehingga tetap bisa ditambahkan saat kuota/API eksternal down.
+        plant = Plant.objects.filter(species_id=species_id).first()
+
+        if plant is None:
+            try:
+                detail = get_species_detail(species_id)
+            except (requests.RequestException, PerenualError) as e:
+                return Response(
+                    {
+                        "detail": (
+                            "Gagal mengambil data tanaman dari Perenual. "
+                            f"{e}"
+                        )
+                    },
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+
+            if not detail.get("common_name"):
+                return Response(
+                    {"detail": "Data tanaman ini tidak tersedia."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+
+            image = detail.get("default_image") or {}
+
+            scientific = detail.get("scientific_name") or []
+            if isinstance(scientific, str):
+                scientific = [scientific]
+
+            sunlight = detail.get("sunlight") or []
+            if isinstance(sunlight, str):
+                sunlight = [sunlight]
+
+            plant, _ = Plant.objects.update_or_create(
+                species_id=species_id,
+                defaults={
+                    "common_name": str(detail.get("common_name", ""))[:200],
+                    "scientific_name": str(
+                        scientific[0] if scientific else ""
+                    )[:200],
+                    "thumbnail": str(
+                        image.get("thumbnail")
+                        or image.get("regular_url")
+                        or ""
+                    )[:500],
+                    "watering": str(detail.get("watering") or "")[:50],
+                    "watering_days": _parse_days(detail),
+                    "sunlight": ", ".join(str(s) for s in sunlight)[:200],
+                },
             )
 
-        image = detail.get("default_image") or {}
-        plant, _ = Plant.objects.update_or_create(
-            species_id=species_id,
-            defaults={
-                "common_name": detail.get("common_name", ""),
-                "scientific_name": (detail.get("scientific_name") or [""])[0],
-                "thumbnail": image.get("thumbnail") or image.get("regular_url") or "",
-                "watering": detail.get("watering") or "",
-                "watering_days": _parse_days(detail),
-                "sunlight": ", ".join(detail.get("sunlight") or []),
-            },
+        garden_plant, created = GardenPlant.objects.get_or_create(
+            user=request.user, plant=plant
         )
-        _, created = GardenPlant.objects.get_or_create(user=request.user, plant=plant)
+        # Ambil ulang lewat queryset ter-anotasi agar journal_count akurat.
+        garden_plant = self.get_queryset().get(pk=garden_plant.pk)
 
         return Response(
             {
                 "status": "ok",
                 "created": created,
                 "plant": PlantSerializer(plant).data,
+                "garden_plant": self.get_serializer(garden_plant).data,
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["post"], url_path="water")
+    def water(self, request, pk=None):
+        """Tandai tanaman sudah disiram sekarang.
+
+        Dipakai Flutter: POST /api/plants/garden/<id>/water/
+        """
+        garden_plant = self.get_object()
+        garden_plant.last_watered = timezone.now()
+        garden_plant.save(update_fields=["last_watered"])
+        serializer = self.get_serializer(garden_plant)
+        return Response({"status": "ok", "plant": serializer.data})
+
+    @action(detail=False, methods=["get"], url_path="summary")
+    def summary(self, request):
+        """Ringkasan kebun untuk header layar Kebun.
+
+        GET /api/plants/garden/summary/
+        """
+        plants = self.get_queryset()
+        needs_water = sum(1 for plant in plants if plant.needs_water)
+        journals = sum(getattr(plant, "journal_count", 0) for plant in plants)
+        return Response(
+            {
+                "plants": plants.count(),
+                "needs_water": needs_water,
+                "journals": journals,
+            }
         )
 
 

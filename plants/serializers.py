@@ -23,6 +23,8 @@ class GardenPlantSerializer(serializers.ModelSerializer):
     plant_detail = PlantSerializer(source="plant", read_only=True)
     next_watering = serializers.DateTimeField(read_only=True)
     needs_water = serializers.BooleanField(read_only=True)
+    journal_count = serializers.SerializerMethodField()
+    last_journal_at = serializers.SerializerMethodField()
 
     class Meta:
         model = GardenPlant
@@ -36,8 +38,19 @@ class GardenPlantSerializer(serializers.ModelSerializer):
             "added_at",
             "next_watering",
             "needs_water",
+            "journal_count",
+            "last_journal_at",
         ]
         read_only_fields = ["id", "added_at"]
+
+    def get_journal_count(self, obj):
+        annotated = getattr(obj, "journal_count", None)
+        if annotated is not None:
+            return annotated
+        return obj.journal_entries.count()
+
+    def get_last_journal_at(self, obj):
+        return getattr(obj, "last_journal_at", None)
 
     def validate_plant(self, value):
         request = self.context.get("request")

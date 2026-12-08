@@ -1,9 +1,24 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+import requests
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .models import GardenPlant, Plant
+
+MINT_DETAIL = {
+    "id": 2,
+    "common_name": "Mint",
+    "scientific_name": ["Mentha spicata"],
+    "default_image": {"thumbnail": "https://example.com/mint.jpg"},
+    "watering": "average",
+    "watering_general_benchmark": {"value": "5-7", "unit": "days"},
+    "sunlight": ["part shade"],
+}
 
 
 class PlantAPITestCase(APITestCase):
@@ -28,10 +43,16 @@ class PlantAPITestCase(APITestCase):
             sunlight="full_sun",
         )
 
-    def test_catalog_is_public_but_writes_require_auth(self):
+    @patch("plants.api_views.get_species_list")
+    def test_catalog_is_public_but_writes_require_auth(self, species_list):
+        species_list.return_value = {
+            "data": [{"id": 1, "common_name": "Basil"}],
+            "total": 1,
+        }
+
         response = self.client.get(reverse("plant-api-list"))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
 
         response = self.client.post(
             reverse("plant-api-list"),
@@ -114,3 +135,109 @@ class PlantAPITestCase(APITestCase):
             reverse("garden-plant-api-detail", args=[other.id])
         )
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    @patch("plants.api_views.get_species_detail")
+    def test_add_garden_plant_from_species(self, species_detail):
+        species_detail.return_value = MINT_DETAIL
+
+        self.client.force_authenticate(self.user)
+        response = self.client.post(
+            reverse("garden-plant-api-add"),
+            {"species_id": 2},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data["created"])
+        self.assertEqual(response.data["plant"]["common_name"], "Mint")
+        self.assertEqual(response.data["garden_plant"]["journal_count"], 0)
+        self.assertEqual(
+            response.data["garden_plant"]["plant_detail"]["watering_days"],
+            5,
+        )
+
+        garden_plant = GardenPlant.objects.get(user=self.user)
+        self.assertEqual(garden_plant.plant.species_id, 2)
+        species_detail.assert_called_once_with(2)
+
+    @patch("plants.api_views.get_species_detail")
+    def test_add_garden_plant_is_idempotent(self, species_detail):
+        species_detail.return_value = MINT_DETAIL
+
+        self.client.force_authenticate(self.user)
+        url = reverse("garden-plant-api-add")
+
+        first = self.client.post(url, {"species_id": 2}, format="json")
+        second = self.client.post(url, {"species_id": 2}, format="json")
+
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(first.data["created"])
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.assertFalse(second.data["created"])
+        self.assertEqual(GardenPlant.objects.filter(user=self.user).count(), 1)
+
+    @patch("plants.api_views.get_species_detail")
+    def test_add_reuses_existing_plant_when_perenual_is_down(
+        self,
+        species_detail,
+    ):
+        species_detail.side_effect = requests.RequestException("offline")
+
+        self.client.force_authenticate(self.user)
+        response = self.client.post(
+            reverse("garden-plant-api-add"),
+            {"species_id": self.plant.species_id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data["created"])
+        species_detail.assert_not_called()
+
+    def test_add_rejects_invalid_species_id(self):
+        self.client.force_authenticate(self.user)
+        url = reverse("garden-plant-api-add")
+
+        for value in ("abc", 0, -3, None):
+            response = self.client.post(
+                url,
+                {"species_id": value},
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_water_action_updates_last_watered(self):
+        garden_plant = GardenPlant.objects.create(
+            user=self.user,
+            plant=self.plant,
+            last_watered=timezone.now() - timedelta(days=30),
+        )
+        before = garden_plant.last_watered
+
+        self.client.force_authenticate(self.user)
+        response = self.client.post(
+            reverse("garden-plant-api-water", args=[garden_plant.id])
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], "ok")
+        self.assertIn("plant", response.data)
+
+        garden_plant.refresh_from_db()
+        self.assertGreater(garden_plant.last_watered, before)
+        self.assertFalse(garden_plant.needs_water)
+
+    def test_summary_reports_counts(self):
+        GardenPlant.objects.create(
+            user=self.user,
+            plant=self.plant,
+            last_watered=timezone.now(),
+        )
+
+        self.client.force_authenticate(self.user)
+        response = self.client.get(reverse("garden-plant-api-summary"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["plants"], 1)
+        self.assertEqual(response.data["needs_water"], 0)
+        self.assertEqual(response.data["journals"], 0)

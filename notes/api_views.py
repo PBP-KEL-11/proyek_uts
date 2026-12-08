@@ -33,8 +33,11 @@ class NoteViewSet(viewsets.ModelViewSet):
             return qs
         category = self.request.query_params.get('category', '')
         q = self.request.query_params.get('q', '').strip()
+        garden_plant = self.request.query_params.get('garden_plant', '').strip()
         if category in Note.Category.values:
             qs = qs.filter(category=category)
+        if garden_plant.isdigit():
+            qs = qs.filter(garden_plant_id=int(garden_plant))
         if q:
             qs = qs.filter(Q(title__icontains=q) | Q(plant_name__icontains=q) | Q(location__icontains=q))
         return qs
