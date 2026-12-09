@@ -1,14 +1,19 @@
+import logging
+
 from django.contrib.auth import authenticate, login, logout
+from django.db import transaction
+from django.middleware.csrf import get_token
 from rest_framework import status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from rest_framework.authentication import SessionAuthentication
 from .forms import EditProfileForm, RegisterForm
 from .serializers import UserSerializer
-from django.middleware.csrf import get_token
+
+logger = logging.getLogger(__name__)
 
 
 def user_data(user, request):
@@ -21,6 +26,14 @@ def error_response(form):
         {'status': 'error', 'errors': form.errors.get_json_data()},
         status=status.HTTP_400_BAD_REQUEST,
     )
+
+
+def remove_stored_file(storage, name):
+    """Hapus file dari storage. Kalau gagal cukup dicatat, request tidak ikut error."""
+    try:
+        storage.delete(name)
+    except Exception:
+        logger.exception('Could not remove stored file %s', name)
 
 
 class RegisterView(APIView):
@@ -91,6 +104,12 @@ class MeView(APIView):
 
     def patch(self, request):
         user = request.user
+
+        # Catat foto lama SEBELUM form dibuat: ModelForm langsung menimpa
+        # user.photo dengan file baru saat is_valid() dijalankan.
+        old_photo = user.photo.name if user.photo else None
+        storage = user.photo.storage
+
         data = {
             'username': user.username,
             'email': user.email,
@@ -103,15 +122,19 @@ class MeView(APIView):
         if not form.is_valid():
             return error_response(form)
 
-        user = form.save()
-
         remove_photo = str(request.data.get('remove_photo', '')).lower() in ('1', 'true')
-        if remove_photo and 'photo' not in request.FILES:
-            if user.photo:
-                user.photo.delete(save=False)  # hapus file fisik di storage
-            user.photo = None
 
-        user.save()
+        with transaction.atomic():
+            user = form.save(commit=False)
+            if remove_photo and 'photo' not in request.FILES:
+                user.photo = None
+            user.save()
+
+            # Foto lama (diganti atau dihapus) dibersihkan dari storage
+            # setelah perubahan di database benar-benar tersimpan.
+            new_photo = user.photo.name if user.photo else None
+            if old_photo and old_photo != new_photo:
+                transaction.on_commit(lambda: remove_stored_file(storage, old_photo))
 
         return Response(
             {
@@ -121,6 +144,7 @@ class MeView(APIView):
             }
         )
 
+
 class CsrfView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -128,12 +152,25 @@ class CsrfView(APIView):
     def get(self, request):
         return Response({'csrfToken': get_token(request)})
 
+
 class DeleteAccountView(APIView):
     authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def delete(self, request):
         user = request.user
+
+        # Django tidak menghapus file saat barisnya dihapus, jadi foto profil
+        # dicatat dulu lalu dibersihkan setelah penghapusan tersimpan.
+        photo_storage = user.photo.storage
+        photo_name = user.photo.name if user.photo else None
+
         logout(request)
-        user.delete()
+        with transaction.atomic():
+            user.delete()  # data modul lain ikut terhapus sesuai on_delete di modelnya
+            if photo_name:
+                transaction.on_commit(
+                    lambda: remove_stored_file(photo_storage, photo_name)
+                )
+
         return Response({'status': 'success', 'message': 'Akun berhasil dihapus'})
