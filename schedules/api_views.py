@@ -26,6 +26,8 @@ from .services import (
 )
 from .models import PlantTask
 from dashboard.views import gain_experience
+from django.db import transaction
+from dashboard.models import GreenTrack
 
 @api_view(["GET"])
 @authentication_classes([CsrfExemptSessionAuthentication])
@@ -148,31 +150,50 @@ def task_detail(request, task_id):
     return Response(serializer.data)
 
 
+
 @api_view(["POST"])
 @authentication_classes([CsrfExemptSessionAuthentication])
 @permission_classes([IsAuthenticated])
 def complete_task_api(request, task_id):
-    task = get_object_or_404(
-        PlantTask,
-        id=task_id,
-        user=request.user
-    )
 
-    already_completed = task.is_completed
+    with transaction.atomic():
 
-    if not already_completed:
-        task.mark_as_done()
-        gain_experience(request)
+        # Mengunci tugas selama proses penyelesaian
+        task = get_object_or_404(
+            PlantTask.objects.select_for_update(),
+            id=task_id,
+            user=request.user
+        )
 
-    return Response({
-        "message": (
-            "Tugas berhasil diselesaikan."
-            if not already_completed
-            else "Tugas ini sudah diselesaikan sebelumnya."
-        ),
-        "already_completed": already_completed,
-        "task": PlantTaskSerializer(task).data,
-    })
+        already_completed = task.is_completed
+
+        if not already_completed:
+
+            task.mark_as_done()
+
+            # Mengunci data GreenTrack sebelum menambahkan XP
+            try:
+                GreenTrack.objects.select_for_update().get(
+                    user=request.user
+                )
+            # Prevent double calls
+            except GreenTrack.DoesNotExist:
+                pass
+            else:
+                gain_experience(request)
+
+        response_data = {
+            "message": (
+                "Tugas berhasil diselesaikan."
+                if not already_completed
+                else "Tugas ini sudah diselesaikan sebelumnya."
+            ),
+            "already_completed": already_completed,
+            "task": PlantTaskSerializer(task).data,
+        }
+
+    return Response(response_data)
+
 
 
 
