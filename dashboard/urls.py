@@ -1,8 +1,9 @@
 
 # dashboard/urls.py
 
-from django.urls import path
+from django.urls import path, include
 from . import views
+from dashboard import api_urls
 
 app_name = "dashboard"
 
@@ -22,4 +23,6 @@ urlpatterns = [
     path("greentrack/<str:id>/update/",views.update_greentrack, name="update_greentrack"),
     path("greentrack/gain-xp",views.gain_experience, name="gain_experience"),
     path('', views.index, name="index"),
+    path('api/v1/', include("dashboard.api_urls")),
+    path("api-auth/", include("rest_framework.urls"))
 ]
