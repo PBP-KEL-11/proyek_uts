@@ -10,4 +10,5 @@ urlpatterns = [
     path('logout/', api_views.LogoutView.as_view(), name='logout'),
     path('me/', api_views.MeView.as_view(), name='me'),
     path('csrf/', api_views.CsrfView.as_view(), name='csrf'),
+    path('delete-account/', api_views.DeleteAccountView.as_view(), name='delete-account'),
 ]

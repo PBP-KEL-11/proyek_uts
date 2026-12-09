@@ -104,6 +104,15 @@ class MeView(APIView):
             return error_response(form)
 
         user = form.save()
+
+        remove_photo = str(request.data.get('remove_photo', '')).lower() in ('1', 'true')
+        if remove_photo and 'photo' not in request.FILES:
+            if user.photo:
+                user.photo.delete(save=False)  # hapus file fisik di storage
+            user.photo = None
+
+        user.save()
+
         return Response(
             {
                 'status': 'success',
@@ -118,3 +127,13 @@ class CsrfView(APIView):
 
     def get(self, request):
         return Response({'csrfToken': get_token(request)})
+
+class DeleteAccountView(APIView):
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request):
+        user = request.user
+        logout(request)
+        user.delete()
+        return Response({'status': 'success', 'message': 'Akun berhasil dihapus'})
