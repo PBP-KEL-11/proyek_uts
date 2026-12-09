@@ -4,6 +4,7 @@ from rest_framework.decorators import (
     api_view, authentication_classes, permission_classes,
 )
 from rest_framework.response import Response
+from rest_framework import permissions
 from main.api_auth import CsrfExemptSessionAuthentication
 from .models import GreenTrack
 from .serializers import GreentrackSerializer
