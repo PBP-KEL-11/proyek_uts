@@ -35,6 +35,9 @@ PRODUCTION = os.getenv("PRODUCTION", "False").lower() == "true"
 DEBUG = not PRODUCTION
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "finna-aprilia-tanamin.pws.cs.ui.ac.id"]
+if DEBUG:
+    # Host yang dipakai test client Django dan emulator Android lokal.
+    ALLOWED_HOSTS += ["testserver", "10.0.2.2"]
 
 CSRF_TRUSTED_ORIGINS = [
     "https://finna-aprilia-tanamin.pws.cs.ui.ac.id",
