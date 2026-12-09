@@ -19,6 +19,7 @@ from django.urls import path, include
 from django.contrib.auth import views as auth_views
 from django.conf import settings
 from django.conf.urls.static import static
+from main import mobile_session_bridge
 
 
 urlpatterns = [
@@ -30,7 +31,9 @@ urlpatterns = [
     path('schedules/', include('schedules.urls')),
     path('dashboard/', include('dashboard.urls')),
     path('api/notes/', include('notes.api_urls')),
-    path('api/dashboard/', include('dashboard.api_urls')),
+    path('api/plants/', include('plants.api_urls')),
+    path('api/schedules/', include('schedules.api_urls')),
+    path('api/auth/', include('authentication.api_urls')),
     path('', include('main.urls')),
 
     path(
@@ -64,5 +67,8 @@ urlpatterns = [
         ), 
         name='password_reset_complete'
     ),
+    path('api/auth/csrf/', mobile_session_bridge.csrf),
+    path('api/auth/login/', mobile_session_bridge.login_mobile),
+    path('api/auth/logout/', mobile_session_bridge.logout_mobile),
 ]
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
