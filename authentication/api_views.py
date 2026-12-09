@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from .forms import EditProfileForm, RegisterForm
 from .serializers import UserSerializer
+from django.contrib.auth.forms import PasswordResetForm
 
 logger = logging.getLogger(__name__)
 
@@ -174,3 +175,32 @@ class DeleteAccountView(APIView):
                 )
 
         return Response({'status': 'success', 'message': 'Akun berhasil dihapus'})
+
+
+class ForgotPasswordView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email = str(request.data.get('email', '')).strip()
+        if not email:
+            return Response(
+                {'status': 'error', 'message': 'Email wajib diisi.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        form = PasswordResetForm({'email': email})
+        if form.is_valid():
+            form.save(
+                request=request,
+                use_https=request.is_secure(),
+                email_template_name='authentication/password_reset_email.html',
+                subject_template_name='authentication/password_reset_subject.txt',
+            )
+
+        # Selalu balas sukses walau emailnya gak terdaftar di database,
+        # supaya orang luar gak bisa nebak-nebak email siapa aja yang punya akun.
+        return Response({
+            'status': 'success',
+            'message': 'Kalau email terdaftar, link reset password sudah dikirim.',
+        })
