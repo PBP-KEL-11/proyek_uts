@@ -10,7 +10,7 @@ from .serializers import GreentrackSerializer
         
 @api_view(["GET", "POST"])
 @authentication_classes([CsrfExemptSessionAuthentication])
-#@permission_classes([permissions.IsAuthenticated])
+@permission_classes([permissions.IsAuthenticated])
 def get_greentrack(request):
     if request.method == "GET":
         greentracks = GreenTrack.objects.all()
@@ -24,7 +24,7 @@ def get_greentrack(request):
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 @authentication_classes([CsrfExemptSessionAuthentication])
-#@permission_classes([permissions.IsAuthenticated])
+@permission_classes([permissions.IsAuthenticated])
 def get_detail(request, greentrack_id):
     greentrack = get_object_or_404(GreenTrack, pk=greentrack_id)
     if request.method == "GET":
